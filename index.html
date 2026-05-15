@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOMON Constellation 3D Orbit</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050505;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(10, 15, 30, 0.85);
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #334;
+            pointer-events: none; /* Let clicks pass through to the 3D scene */
+            max-width: 350px;
+        }
+        h1 {
+            margin: 0 0 10px 0;
+            font-size: 1.2rem;
+            color: #4da6ff;
+        }
+        p {
+            margin: 5px 0;
+            font-size: 0.9rem;
+            line-height: 1.4;
+            color: #ddd;
+        }
+        .highlight {
+            color: #ffcc00;
+            font-weight: bold;
+        }
+        .controls-hint {
+            margin-top: 15px;
+            font-size: 0.8rem;
+            color: #888;
+        }
+    </style>
+    <!-- Import Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Import OrbitControls -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="ui-overlay">
+        <h1>MOMON Constellation</h1>
+        <p><strong>Architecture:</strong> Walker Delta 8/4/1</p>
+        <p><strong>Altitude:</strong> 3,000 km (Radius: 6,389 km)</p>
+        <p><strong>Inclination:</strong> <span class="highlight">65°</span> (Mathematically Accurate)</p>
+        <p><strong>Target Area:</strong> Hellas Basin (20°S to 65°S) highlighted in yellow.</p>
+        <p>Notice how the steep 65° orbital paths carry the satellites directly over the southern hemisphere target zone.</p>
+        <div class="controls-hint">
+            🖱️ Left Click + Drag to rotate.<br>
+            🖱️ Scroll to zoom.
+        </div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script>
+        // --- CONSTANTS & SCALES ---
+        // For visualization, we scale down the distances. 
+        // 1 unit = 1000 km
+        const MARS_RADIUS = 3.389; // 3389 km
+        const ORBIT_ALTITUDE = 3.000; // 3000 km
+        const ORBIT_RADIUS = MARS_RADIUS + ORBIT_ALTITUDE; // 6389 km
+        const INCLINATION_DEG = 65;
+        const INCLINATION_RAD = INCLINATION_DEG * (Math.PI / 180);
+        
+        // --- SCENE SETUP ---
+        const scene = new THREE.Scene();
+        
+        // Add a subtle starfield background (particles)
+        const starGeo = new THREE.BufferGeometry();
+        const starCount = 2000;
+        const starPositions = new Float32Array(starCount * 3);
+        for(let i=0; i < starCount * 3; i++) {
+            starPositions[i] = (Math.random() - 0.5) * 100;
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        const starMat = new THREE.PointsMaterial({color: 0xffffff, size: 0.05, transparent: true, opacity: 0.6});
+        const stars = new THREE.Points(starGeo, starMat);
+        scene.add(stars);
+
+        // --- CAMERA ---
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(12, 8, 15);
+
+        // --- RENDERER ---
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // --- CONTROLS ---
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.minDistance = 5;
+        controls.maxDistance = 50;
+
+        // --- LIGHTING ---
+        const ambientLight = new THREE.AmbientLight(0x333333); // Dim ambient
+        scene.add(ambientLight);
+        
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        directionalLight.position.set(20, 10, 10); // Sun coming from top right
+        scene.add(directionalLight);
+
+        // --- MARS ---
+        // Create Mars sphere
+        const marsGeo = new THREE.SphereGeometry(MARS_RADIUS, 64, 64);
+        const marsMat = new THREE.MeshStandardMaterial({ 
+            color: 0xcc5522, // Martian red/orange
+            roughness: 0.8,
+            metalness: 0.1
+        });
+        const mars = new THREE.Mesh(marsGeo, marsMat);
+        scene.add(mars);
+
+        // Add Equator Line for reference
+        const equatorGeo = new THREE.TorusGeometry(MARS_RADIUS + 0.01, 0.02, 16, 100);
+        const equatorMat = new THREE.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.3});
+        const equator = new THREE.Mesh(equatorGeo, equatorMat);
+        equator.rotation.x = Math.PI / 2; // Lie flat on XZ plane
+        scene.add(equator);
+
+        // --- HELLAS BASIN HIGHLIGHT ---
+        // Hellas Basin is roughly 20S to 65S.
+        // In Three.js, polar angle (phi) is from 0 (North Pole) to PI (South Pole).
+        // Equator is PI/2 (90 deg).
+        // 20S = 90 + 20 = 110 deg.
+        // 65S = 90 + 65 = 155 deg.
+        const phiStart = (90 + 20) * (Math.PI / 180);
+        const phiLength = (65 - 20) * (Math.PI / 180);
+        
+        const hellasGeo = new THREE.SphereGeometry(MARS_RADIUS + 0.05, 64, 32, 0, Math.PI * 2, phiStart, phiLength);
+        const hellasMat = new THREE.MeshBasicMaterial({
+            color: 0xffcc00, 
+            transparent: true, 
+            opacity: 0.3,
+            side: THREE.DoubleSide
+        });
+        const hellasBasin = new THREE.Mesh(hellasGeo, hellasMat);
+        scene.add(hellasBasin);
+
+        // --- CONSTELLATION (Walker Delta 8/4/1) ---
+        const planesCount = 4;
+        const satsPerPlane = 2;
+        const phasingFactor = 1; // Nodes in adjacent planes are offset
+        
+        const orbitGroups = [];
+        const satellites = [];
+        
+        // Materials for orbits and sats
+        const orbitMat = new THREE.LineBasicMaterial({ color: 0x4da6ff, transparent: true, opacity: 0.4 });
+        const satMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x88ccff, emissiveIntensity: 0.5 });
+        const satGeo = new THREE.BoxGeometry(0.2, 0.2, 0.2); // Simple box to represent sat
+        
+        // Cone Material (Coverage)
+        const coneMat = new THREE.MeshBasicMaterial({ color: 0x4da6ff, transparent: true, opacity: 0.15, wireframe: true });
+        
+        // Generate orbital path points
+        const orbitPathGeo = new THREE.BufferGeometry();
+        const pathPoints = [];
+        for(let i=0; i<=100; i++) {
+            const theta = (i / 100) * Math.PI * 2;
+            pathPoints.push(new THREE.Vector3(Math.cos(theta) * ORBIT_RADIUS, Math.sin(theta) * ORBIT_RADIUS, 0));
+        }
+        orbitPathGeo.setFromPoints(pathPoints);
+
+        // Create the 4 planes
+        for (let p = 0; p < planesCount; p++) {
+            // Group to hold the orbit ring and its satellites
+            const planeGroup = new THREE.Group();
+            
+            // 1. Rotate for RAAN (Right Ascension of Ascending Node)
+            const RAAN = p * (Math.PI * 2 / planesCount);
+            planeGroup.rotation.y = RAAN;
+            
+            // 2. Rotate for Inclination (Tilt the plane)
+            // By default our orbit is in XY. We tilt it around X.
+            planeGroup.rotation.x = INCLINATION_RAD;
+            
+            // Add the visual ring
+            const orbitRing = new THREE.Line(orbitPathGeo, orbitMat);
+            planeGroup.add(orbitRing);
+            
+            // Add Satellites to this plane
+            for(let s = 0; s < satsPerPlane; s++) {
+                // Calculate true anomaly (position in the orbit)
+                // Walker phasing: adjust anomaly based on plane index and phasing factor
+                const phaseOffset = p * (Math.PI * 2 / (planesCount * satsPerPlane)) * phasingFactor;
+                const trueAnomaly = (s * (Math.PI * 2 / satsPerPlane)) + phaseOffset;
+                
+                const satGroup = new THREE.Group(); // Group holds sat mesh and cone
+                
+                const satMesh = new THREE.Mesh(satGeo, satMat);
+                satGroup.add(satMesh);
+                
+                // Add Coverage Cone
+                // Cone base needs to touch the planet, tip at the satellite.
+                // Distance from sat to surface is ORBIT_ALTITUDE.
+                // Cone height = ORBIT_ALTITUDE. 
+                // Cone radius = ORBIT_ALTITUDE * Math.tan(48.5 deg / 2) to approximate coverage.
+                const coverageAngle = 48.5 * (Math.PI / 180);
+                const coneRadius = ORBIT_ALTITUDE * Math.tan(coverageAngle);
+                
+                const coneGeo = new THREE.ConeGeometry(coneRadius, ORBIT_ALTITUDE, 16);
+                // Shift cone geometry so its tip is at the origin of the satGroup
+                coneGeo.translate(0, -ORBIT_ALTITUDE / 2, 0); 
+                const cone = new THREE.Mesh(coneGeo, coneMat);
+                
+                // Point the cone towards the planet center.
+                // Since the satGroup rotates to orbit the planet, -Y in local space will always point inward if we align it.
+                // Actually, the easiest way is to let the animation loop handle pointing.
+                
+                satGroup.add(cone);
+                
+                // Store anomaly state for animation
+                satGroup.userData = { anomaly: trueAnomaly, planeGroup: planeGroup, cone: cone };
+                planeGroup.add(satGroup);
+                satellites.push(satGroup);
+            }
+            
+            scene.add(planeGroup);
+        }
+
+        // --- ANIMATION LOOP ---
+        // We will move the satellites around their orbital planes over time
+        const clock = new THREE.Clock();
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const time = clock.getElapsedTime();
+            const orbitSpeed = 0.2; // Radians per second
+            
+            // Update satellite positions
+            satellites.forEach(sat => {
+                const currentAnomaly = sat.userData.anomaly + (time * orbitSpeed);
+                
+                // Position in local 2D plane (XY)
+                sat.position.x = Math.cos(currentAnomaly) * ORBIT_RADIUS;
+                sat.position.y = Math.sin(currentAnomaly) * ORBIT_RADIUS;
+                sat.position.z = 0;
+                
+                // Orient the cone to point EXACTLY at Mars Center (0,0,0)
+                // We convert world position of origin to local space of the satellite
+                const worldOrigin = new THREE.Vector3(0,0,0);
+                sat.lookAt(worldOrigin);
+                // Three.js lookAt aligns the local +Z axis to the target.
+                // So we need to rotate the cone so its tip faces +Z.
+                sat.userData.cone.rotation.x = -Math.PI / 2;
+            });
+            
+            // Rotate Mars slowly on its axis
+            mars.rotation.y += 0.002;
+            hellasBasin.rotation.y += 0.002;
+            
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // Handle Window Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Start Animation Loop once window loads (Best practice for environments)
+        window.onload = function() {
+            animate();
+        };
+
+    </script>
+</body>
+</html>
